@@ -12,5 +12,15 @@ const socket = net.connect(5000, 'localhost', async () => {
     const serverHello = await channel.receive();
     console.log('2. Отримано server hello:', serverHello.random);
 
+    const premaster = crypto.randomBytes(48);
+    const encrypted = crypto.publicEncrypt(
+        { key: serverHello.publicKey, oaepHash: 'sha256' },
+        premaster
+    ).toString('base64');
+
+    channel.send({ type: 'premaster', data: encrypted });
+    console.log('3. Premaster:', premaster.toString('hex'));
+    console.log('   По мережі пішло:', encrypted);
+
     socket.end();
 });

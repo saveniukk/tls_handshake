@@ -2,6 +2,12 @@ const net = require('net');
 const crypto = require('crypto');
 const { createChannel } = require('./protocol');
 
+const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+});
+
 const server = net.createServer(async (socket) => {
     socket.on('error', (err) => console.log('Помилка:', err.message));
     const channel = createChannel(socket);
@@ -10,8 +16,15 @@ const server = net.createServer(async (socket) => {
     console.log('1. Отримано client hello:', clientHello.random);
 
     const serverRandom = crypto.randomBytes(32).toString('hex');
-    channel.send({ type: 'server_hello', random: serverRandom });
+    channel.send({ type: 'server_hello', random: serverRandom, publicKey });
     console.log('2. Надіслано server hello:', serverRandom);
+
+    const message = await channel.receive();
+    const premaster = crypto.privateDecrypt(
+        { key: privateKey, oaepHash: 'sha256' },
+        Buffer.from(message.data, 'base64')
+    );
+    console.log('3. Розшифровано premaster:', premaster.toString('hex'));
 });
 
 server.listen(5000, () => console.log('Сервер запущено на порту 5000'));
