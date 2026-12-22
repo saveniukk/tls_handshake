@@ -2,6 +2,7 @@ const net = require('net');
 const crypto = require('crypto');
 const { createChannel } = require('./protocol');
 const { deriveKeys, encrypt, decrypt } = require('./secure');
+const { chat } = require('./chat');
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
     modulusLength: 2048,
@@ -33,6 +34,9 @@ const server = net.createServer(async (socket) => {
     const ready = await channel.receive();
     console.log('5. Клієнт каже:', decrypt(clientKey, ready));
     channel.send({ type: 'ready', ...encrypt(serverKey, 'готовий') });
+
+    socket.on('close', () => process.exit());
+    chat(channel, serverKey, clientKey, 'Клієнт');
 });
 
 server.listen(5000, () => console.log('Сервер запущено на порту 5000'));

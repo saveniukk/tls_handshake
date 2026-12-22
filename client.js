@@ -2,6 +2,7 @@ const net = require('net');
 const crypto = require('crypto');
 const { createChannel } = require('./protocol');
 const { deriveKeys, encrypt, decrypt } = require('./secure');
+const { chat } = require('./chat');
 
 const socket = net.connect(5000, 'localhost', async () => {
     const channel = createChannel(socket);
@@ -30,5 +31,6 @@ const socket = net.connect(5000, 'localhost', async () => {
     const ready = await channel.receive();
     console.log('5. Сервер каже:', decrypt(serverKey, ready));
 
-    socket.end();
+    socket.on('close', () => process.exit());
+    chat(channel, clientKey, serverKey, 'Сервер');
 });
