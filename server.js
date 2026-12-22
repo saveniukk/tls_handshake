@@ -3,12 +3,10 @@ const crypto = require('crypto');
 const { createChannel } = require('./protocol');
 const { deriveKeys, encrypt, decrypt } = require('./secure');
 const { chat } = require('./chat');
-
-const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
-    modulusLength: 2048,
-    publicKeyEncoding: { type: 'spki', format: 'pem' },
-    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
-});
+const fs = require('fs');
+const certName = process.argv[2] || 'server';
+const certificate = fs.readFileSync(`certs/${certName}.cert.pem`, 'utf8');
+const privateKey = fs.readFileSync(`certs/${certName}.key.pem`, 'utf8');
 
 const server = net.createServer(async (socket) => {
     socket.on('error', (err) => console.log('Помилка:', err.message));
@@ -18,7 +16,7 @@ const server = net.createServer(async (socket) => {
     console.log('1. Отримано client hello:', clientHello.random);
 
     const serverRandom = crypto.randomBytes(32).toString('hex');
-    channel.send({ type: 'server_hello', random: serverRandom, publicKey });
+    channel.send({ type: 'server_hello', random: serverRandom, certificate });
     console.log('2. Надіслано server hello:', serverRandom);
 
     const message = await channel.receive();

@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { createChannel } = require('./protocol');
 const { deriveKeys, encrypt, decrypt } = require('./secure');
 const { chat } = require('./chat');
+const { askCA } = require('./ca-client');
 
 const socket = net.connect(5000, 'localhost', async () => {
     const channel = createChannel(socket);
@@ -14,9 +15,17 @@ const socket = net.connect(5000, 'localhost', async () => {
     const serverHello = await channel.receive();
     console.log('2. Отримано server hello:', serverHello.random);
 
+    const answer = await askCA(serverHello.certificate);
+    if (!answer.valid || answer.subject !== 'CN=server') {
+        console.log('Сертифікат НЕ пройшов перевірку, з\'єднання розірвано');
+        socket.destroy();
+        return;
+    }
+    console.log('Сертифікат перевірено:', answer.subject);
+
     const premaster = crypto.randomBytes(48);
     const encrypted = crypto.publicEncrypt(
-        { key: serverHello.publicKey, oaepHash: 'sha256' },
+        { key: new crypto.X509Certificate(serverHello.certificate).publicKey, oaepHash: 'sha256' },
         premaster
     ).toString('base64');
 
