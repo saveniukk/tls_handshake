@@ -1,6 +1,7 @@
 const net = require('net');
 const crypto = require('crypto');
 const { createChannel } = require('./protocol');
+const { deriveKeys, encrypt, decrypt } = require('./secure');
 
 const socket = net.connect(5000, 'localhost', async () => {
     const channel = createChannel(socket);
@@ -21,6 +22,13 @@ const socket = net.connect(5000, 'localhost', async () => {
     channel.send({ type: 'premaster', data: encrypted });
     console.log('3. Premaster:', premaster.toString('hex'));
     console.log('   По мережі пішло:', encrypted);
+
+    const { clientKey, serverKey } = deriveKeys(premaster, clientRandom, serverHello.random);
+    console.log('4. Ключі:', clientKey.toString('hex'), serverKey.toString('hex'));
+
+    channel.send({ type: 'ready', ...encrypt(clientKey, 'готовий') });
+    const ready = await channel.receive();
+    console.log('5. Сервер каже:', decrypt(serverKey, ready));
 
     socket.end();
 });
