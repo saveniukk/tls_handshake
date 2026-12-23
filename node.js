@@ -21,6 +21,12 @@ const privateKey = fs.readFileSync(`certs/${name}.key.pem`, 'utf8');
 
 const sessions = new Map();
 const links = new Map();
+const queues = new Map();
+const incoming = new Map();
+
+const MAX_PACKET = 256;
+const CHUNK = 96;
+const DELAY = 30;
 
 function linkTo(neighbor) {
     if (!links.has(neighbor)) {
@@ -32,12 +38,43 @@ function linkTo(neighbor) {
     return links.get(neighbor);
 }
 
+function sendPacket(neighbor, packet) {
+    const size = Buffer.byteLength(JSON.stringify(packet) + '\n');
+    if (size > MAX_PACKET) throw new Error(`Пакет завеликий: ${size} байт`);
+
+    const previous = queues.get(neighbor) || Promise.resolve();
+    queues.set(neighbor, previous.then(() => {
+        linkTo(neighbor).send(packet);
+        return new Promise((resolve) => setTimeout(resolve, DELAY));
+    }));
+}
+
 function send(to, body) {
     if (!me.neighbors.includes(to)) {
         console.log(`${to} не є сусідом`);
         return;
     }
-    linkTo(to).send({ from: name, to, body });
+    const bytes = Buffer.from(JSON.stringify(body));
+    const total = Math.ceil(bytes.length / CHUNK);
+    const id = crypto.randomBytes(4).toString('hex');
+    console.log(`  -> ${to}: ${body.type}, ${bytes.length} байт, пакетів: ${total}`);
+
+    for (let index = 0; index < total; index++) {
+        const data = bytes.subarray(index * CHUNK, (index + 1) * CHUNK).toString('base64');
+        sendPacket(to, { from: name, to, id, index, total, data });
+    }
+}
+
+function collect({ from, id, index, total, data }) {
+    const key = `${from}:${id}`;
+    const parts = incoming.get(key) || new Map();
+    parts.set(index, Buffer.from(data, 'base64'));
+    incoming.set(key, parts);
+    if (parts.size < total) return null;
+
+    incoming.delete(key);
+    const ordered = Array.from({ length: total }, (_, i) => parts.get(i));
+    return JSON.parse(Buffer.concat(ordered).toString('utf8'));
 }
 
 const handlers = {
@@ -99,7 +136,10 @@ net.createServer(async (socket) => {
     socket.on('error', () => {});
     const channel = createChannel(socket);
     while (true) {
-        const { from, body } = await channel.receive();
+        const packet = await channel.receive();
+        const body = collect(packet);
+        if (!body) continue;
+        const { from } = packet;
         try {
             await handlers[body.type](from, body);
         } catch (err) {
