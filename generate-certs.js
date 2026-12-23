@@ -1,6 +1,7 @@
 const forge = require('node-forge');
 const crypto = require('crypto');
 const fs = require('fs');
+const topology = require('./topology');
 
 function createCert(name, publicKey, issuerName, signingKey, isCA) {
     const cert = forge.pki.createCertificate();
@@ -26,8 +27,10 @@ const newKeys = () => forge.pki.rsa.generateKeyPair(2048);
 const caKeys = newKeys();
 save('ca', createCert('Root CA', caKeys.publicKey, 'Root CA', caKeys.privateKey, true), caKeys);
 
-const serverKeys = newKeys();
-save('server', createCert('server', serverKeys.publicKey, 'Root CA', caKeys.privateKey, false), serverKeys);
+for (const name of ['server', ...Object.keys(topology)]) {
+    const keys = newKeys();
+    save(name, createCert(name, keys.publicKey, 'Root CA', caKeys.privateKey, false), keys);
+}
 
 const evilKeys = newKeys();
 save('fake', createCert('server', evilKeys.publicKey, 'Root CA', evilKeys.privateKey, false), evilKeys);
