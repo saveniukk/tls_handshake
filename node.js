@@ -38,6 +38,22 @@ function linkTo(neighbor) {
     return links.get(neighbor);
 }
 
+function nextHop(target) {
+    const queue = me.neighbors.map((neighbor) => [neighbor, neighbor]);
+    const visited = new Set([name, ...me.neighbors]);
+    while (queue.length > 0) {
+        const [node, first] = queue.shift();
+        if (node === target) return first;
+        for (const next of topology[node].neighbors) {
+            if (!visited.has(next)) {
+                visited.add(next);
+                queue.push([next, first]);
+            }
+        }
+    }
+    return null;
+}
+
 function sendPacket(neighbor, packet) {
     const size = Buffer.byteLength(JSON.stringify(packet) + '\n');
     if (size > MAX_PACKET) throw new Error(`Пакет завеликий: ${size} байт`);
@@ -50,10 +66,12 @@ function sendPacket(neighbor, packet) {
 }
 
 function send(to, body) {
-    if (!me.neighbors.includes(to)) {
-        console.log(`${to} не є сусідом`);
+    const hop = nextHop(to);
+    if (!hop) {
+        console.log(`Немає маршруту до ${to}`);
         return;
     }
+
     const bytes = Buffer.from(JSON.stringify(body));
     const total = Math.ceil(bytes.length / CHUNK);
     const id = crypto.randomBytes(4).toString('hex');
@@ -61,7 +79,7 @@ function send(to, body) {
 
     for (let index = 0; index < total; index++) {
         const data = bytes.subarray(index * CHUNK, (index + 1) * CHUNK).toString('base64');
-        sendPacket(to, { from: name, to, id, index, total, data });
+        sendPacket(hop, { from: name, to, id, index, total, data });
     }
 }
 
@@ -137,6 +155,12 @@ net.createServer(async (socket) => {
     const channel = createChannel(socket);
     while (true) {
         const packet = await channel.receive();
+        if (packet.to !== name) {
+            const hop = nextHop(packet.to);
+            if (packet.index === 0) console.log(`Пересилаю ${packet.from} -> ${packet.to} через ${hop}`);
+            sendPacket(hop, packet);
+            continue;
+        }
         const body = collect(packet);
         if (!body) continue;
         const { from } = packet;
