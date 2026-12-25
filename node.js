@@ -95,6 +95,29 @@ function collect({ from, id, index, total, data }) {
     return JSON.parse(Buffer.concat(ordered).toString('utf8'));
 }
 
+function connect(target) {
+    const existing = sessions.get(target);
+    if (existing?.ready) return Promise.resolve();
+    if (existing?.whenReady) return existing.whenReady;
+
+    const clientRandom = crypto.randomBytes(32).toString('hex');
+    const session = { isClient: true, clientRandom };
+    session.whenReady = new Promise((resolve) => { session.onReady = resolve; });
+    sessions.set(target, session);
+    send(target, { type: 'client_hello', random: clientRandom });
+    return session.whenReady;
+}
+
+function broadcast(text) {
+    for (const target of Object.keys(topology)) {
+        if (target === name) continue;
+        connect(target).then(() => {
+            const { sendKey } = sessions.get(target);
+            send(target, { type: 'chat', broadcast: true, ...encrypt(sendKey, text) });
+        });
+    }
+}
+
 const handlers = {
     client_hello(from, message) {
         const serverRandom = crypto.randomBytes(32).toString('hex');
@@ -139,6 +162,7 @@ const handlers = {
         const session = sessions.get(from);
         console.log(`${from}: ${decrypt(session.receiveKey, message)}`);
         session.ready = true;
+        session.onReady?.();
         if (!session.isClient) {
             send(from, { type: 'ready', ...encrypt(session.sendKey, 'готовий') });
         }
@@ -146,7 +170,8 @@ const handlers = {
     },
 
     chat(from, message) {
-        console.log(`${from}: ${decrypt(sessions.get(from).receiveKey, message)}`);
+        const mark = message.broadcast ? ' (всім)' : '';
+        console.log(`${from}${mark}: ${decrypt(sessions.get(from).receiveKey, message)}`);
     }
 };
 
@@ -178,10 +203,11 @@ net.createServer(async (socket) => {
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const [command, target, ...words] = line.trim().split(' ');
 
-    if (command === 'connect' && topology[target]) {
-        const clientRandom = crypto.randomBytes(32).toString('hex');
-        sessions.set(target, { isClient: true, clientRandom });
-        send(target, { type: 'client_hello', random: clientRandom });
+    if (command === 'connect' && topology[target] && target !== name) {
+        sessions.delete(target);
+        connect(target);
+    } else if (command === 'broadcast' && target) {
+        broadcast([target, ...words].join(' '));
     } else if (command === 'send') {
         const session = sessions.get(target);
         if (!session || !session.ready) {
@@ -190,6 +216,6 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         }
         send(target, { type: 'chat', ...encrypt(session.sendKey, words.join(' ')) });
     } else {
-        console.log('Команди: connect B | send B текст');
+        console.log('Команди: connect B | send B текст | broadcast текст');
     }
 });
